@@ -123,6 +123,26 @@ def fmt_uptime_days(seconds: int) -> str:
     return f"{int(seconds or 0) // 86400} Days"
 
 
+def _parse_ip_log_timestamp(ts: object) -> datetime | None:
+    """Parse a timestamp from a panel IP-log entry.
+
+    The panel has sent this in two shapes across versions:
+      • a unix timestamp (int / numeric string) under "timestamp" (≤ 3.3.x)
+      • a pre-formatted "YYYY-MM-DD HH:MM:SS" local-time string under "time" (≥ 3.4.x)
+    """
+    if ts is None:
+        return None
+    if isinstance(ts, str):
+        try:
+            return datetime.strptime(ts, "%Y-%m-%d %H:%M:%S")
+        except ValueError:
+            pass
+    try:
+        return datetime.fromtimestamp(int(ts), tz=timezone.utc)
+    except (ValueError, TypeError, OSError):
+        return None
+
+
 def extract_last_online(raw: object, tz: ZoneInfo | None = None) -> str | None:
     """Extract the most recent timestamp from a client IP log."""
     if raw is None:
@@ -137,24 +157,18 @@ def extract_last_online(raw: object, tz: ZoneInfo | None = None) -> str | None:
             return None
     if not isinstance(raw, list) or not raw:
         return None
-    latest_ts: int | None = None
+    latest_dt: datetime | None = None
     for entry in raw:
         if isinstance(entry, dict):
-            ts = entry.get("timestamp") or entry.get("time")
-            if ts:
-                try:
-                    ts_int = int(ts)
-                    if latest_ts is None or ts_int > latest_ts:
-                        latest_ts = ts_int
-                except (ValueError, TypeError):
-                    pass
-    if latest_ts is None:
+            dt = _parse_ip_log_timestamp(entry.get("timestamp") or entry.get("time"))
+            if dt is not None and (latest_dt is None or dt > latest_dt):
+                latest_dt = dt
+    if latest_dt is None:
         return None
-    try:
-        dt = datetime.fromtimestamp(latest_ts, tz=tz or LOCAL_TZ)
-        return dt.strftime("%Y-%m-%d %H:%M:%S")
-    except (ValueError, OSError):
-        return None
+    if latest_dt.tzinfo is None:
+        # Pre-formatted "time" strings are already local; treat naive dt as such.
+        return latest_dt.strftime("%Y-%m-%d %H:%M:%S")
+    return latest_dt.astimezone(tz or LOCAL_TZ).strftime("%Y-%m-%d %H:%M:%S")
 
 
 def fmt_ips(raw: object, tz: ZoneInfo | None = None) -> str:
@@ -186,15 +200,16 @@ def fmt_ips(raw: object, tz: ZoneInfo | None = None) -> str:
     for entry in raw:
         if isinstance(entry, dict):
             ip = entry.get("ip") or entry.get("address") or "?"
-            ts = entry.get("timestamp") or entry.get("time")
-            if ts:
-                try:
-                    dt = datetime.fromtimestamp(int(ts), tz=timezone.utc)
-                    lines.append(f"<code>{esc(ip)}</code>  {dt.astimezone(tz or LOCAL_TZ):%Y-%m-%d %H:%M}")
-                except (ValueError, OSError):
-                    lines.append(f"<code>{esc(ip)}</code>")
-            else:
-                lines.append(f"<code>{esc(ip)}</code>")
+            line = f"<code>{esc(ip)}</code>"
+            dt = _parse_ip_log_timestamp(entry.get("timestamp") or entry.get("time"))
+            if dt is not None:
+                if dt.tzinfo is not None:
+                    dt = dt.astimezone(tz or LOCAL_TZ)
+                line += f"  {dt:%Y-%m-%d %H:%M}"
+            node = entry.get("node")
+            if node:
+                line += f"  [{esc(str(node))}]"
+            lines.append(line)
         else:
             lines.append(f"<code>{esc(str(entry))}</code>")
 

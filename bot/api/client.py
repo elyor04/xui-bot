@@ -358,12 +358,16 @@ class XUIClient:
         return await self._request("POST", "/panel/api/clients/bulkResetTraffic", json={"emails": emails})
 
     async def attach_client_to_inbound(self, email: str, inbound_id: int) -> Any:
-        """POST /panel/api/clients/:email/attach — attach client to an additional inbound."""
-        return await self._request("POST", f"/panel/api/clients/{email}/attach", json={"inboundId": inbound_id})
+        """POST /panel/api/clients/:email/attach — attach client to additional inbound(s)."""
+        return await self._request(
+            "POST", f"/panel/api/clients/{email}/attach", json={"inboundIds": [inbound_id]}
+        )
 
     async def detach_client_from_inbound(self, email: str, inbound_id: int) -> Any:
-        """POST /panel/api/clients/:email/detach — detach client from an inbound."""
-        return await self._request("POST", f"/panel/api/clients/{email}/detach", json={"inboundId": inbound_id})
+        """POST /panel/api/clients/:email/detach — detach client from inbound(s)."""
+        return await self._request(
+            "POST", f"/panel/api/clients/{email}/detach", json={"inboundIds": [inbound_id]}
+        )
 
     async def delete_all_inbound_clients(self, inbound_id: int) -> Any:
         """POST /panel/api/inbounds/:id/delAllClients — wipe every client from an inbound."""
@@ -406,9 +410,9 @@ class XUIClient:
         return await self._request("POST", "/panel/api/backuptotgbot")
 
     async def xray_logs(self, count: int = 50) -> list[str]:
-        """GET /panel/api/server/xraylogs/{count} — fetch last N Xray log lines."""
+        """POST /panel/api/server/xraylogs/{count} — fetch last N Xray log lines."""
         try:
-            obj = await self._request("GET", f"/panel/api/server/xraylogs/{count}")
+            obj = await self._request("POST", f"/panel/api/server/xraylogs/{count}", json={})
         except Exception as exc:
             logger.warning("xray_logs failed: %s", exc)
             return []
